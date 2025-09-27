@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản lý bán đồng phục - Đồng bộ Google Sheets</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    .toast { 
+      position: fixed; 
+      bottom: 20px; 
+      right: 20px; 
+      background: #4ade80; 
+      color: white; 
+      padding: 12px 20px; 
+      border-radius: 8px; 
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15); 
+      opacity: 0; 
+      transition: opacity 0.3s, transform 0.3s;
+      transform: translateY(20px);
+      z-index: 1000;
+      max-width: 300px;
+    }
+    .toast.show { 
+      opacity: 1; 
+      transform: translateY(0);
+    }
+    .toast.error { background: #ef4444; }
+    .toast.warning { background: #f59e0b; }
+    
+    td.num, th.num { text-align: right; width: 90px; }
+    td.total-order, th.total-order { min-width: 140px; text-align: right; }
+    
+    .loading { 
+      display: inline-block; 
+      width: 20px; 
+      height: 20px; 
+      border: 3px solid rgba(255,255,255,.3); 
+      border-radius: 50%; 
+      border-top-color: #fff; 
+      animation: spin 1s ease-in-out infinite; 
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    
+    .section { display: none; }
+    .section.active { display: block; animation: fadeIn 0.5s; }
+    
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    
+    .menu-btn { 
+      transition: all 0.3s; 
+      border: 1px solid transparent;
+    }
+    .menu-btn.active { 
+      background-color: #3b82f6; 
+      color: white;
+      border-color: #2563eb;
+      box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2);
+    }
+    
+    .product-card {
+      transition: all 0.3s;
+      border: 1px solid #e5e7eb;
+    }
+    .product-card:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+    }
+    
+    .cart-item {
+      transition: all 0.3s;
+    }
+    .cart-item:hover {
+      background-color: #f9fafb;
+    }
+    
+    .stat-card {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    }
+  </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-50 min-h-screen">
+  <div class="max-w-7xl mx-auto p-4 md:p-6">
+    <!-- Header -->
+    <div class="text-center mb-8">
+      <h1 class="text-3xl md:text-4xl font-bold text-gray-800 mb-2">
+        <i class="fas fa-tshirt text-blue-500 mr-3"></i>Quản lý bán đồng phục
+      </h1>
+      <p class="text-gray-600">Đồng bộ dữ liệu với Google Sheets - Hoạt động trên mọi thiết bị</p>
+    </div>
+
+    <!-- Thông báo trạng thái kết nối -->
+    <div id="connectionStatus" class="mb-6 p-4 rounded-lg text-center hidden">
+      <span id="statusText" class="font-medium"></span>
+      <button id="retryButton" class="ml-3 px-4 py-2 bg-blue-500 text-white rounded-lg hidden">
+        <i class="fas fa-redo-alt mr-2"></i>Thử lại
+      </button>
+    </div>
+
+    <!-- Menu -->
+    <div class="flex flex-wrap gap-2 mb-8 justify-center">
+      <button onclick="showSection('prices')" class="menu-btn px-4 py-2 bg-white rounded-lg text-sm font-medium shadow-sm flex items-center">
+        <i class="fas fa-tag mr-2"></i>Giá bán
+      </button>
+      <button onclick="showSection('manage')" class="menu-btn px-4 py-2 bg-white rounded-lg text-sm font-medium shadow-sm flex items-center">
+        <i class="fas fa-cart-plus mr-2"></i>Nhập/Bán
+      </button>
+      <button onclick="showSection('inventory')" class="menu-btn px-4 py-2 bg-white rounded-lg text-sm font-medium shadow-sm flex items-center">
+        <i class="fas fa-boxes mr-2"></i>Tồn kho
+      </button>
+      <button onclick="showSection('importHistory')" class="menu-btn px-4 py-2 bg-white rounded-lg text-sm font-medium shadow-sm flex items-center">
+        <i class="fas fa-history mr-2"></i>Lịch sử nhập
+      </button>
+      <button onclick="showSection('salesHistory')" class="menu-btn px-4 py-2 bg-white rounded-lg text-sm font-medium shadow-sm flex items-center">
+        <i class="fas fa-chart-line mr-2"></i>Lịch sử bán
+      </button>
+    </div>
+
+    <!-- Cấu hình Google Sheets -->
+    <div class="mb-8 p-6 bg-white rounded-xl shadow-lg">
+      <h3 class="font-bold text-xl mb-4 text-gray-800 flex items-center">
+        <i class="fas fa-cogs text-blue-500 mr-3"></i>Cấu hình Google Sheets
+      </h3>
+      
+      <div class="bg-blue-50 border-l-4 border-blue-400 p-4 mb-4">
+        <div class="flex">
+          <div class="flex-shrink-0">
+            <i class="fas fa-info-circle text-blue-400"></i>
+          </div>
+          <div class="ml-3">
+            <p class="text-sm text-blue-700">
+              <strong>Hướng dẫn:</strong> Để ghi dữ liệu thực sự lên Sheets, cần tạo Google Apps Script backend.
+              <a href="javascript:void(0)" onclick="showScriptGuide()" class="font-medium underline">Xem hướng dẫn</a>
+            </p>
+          </div>
+        </div>
+      </div>
+      
+      <div class="grid grid-cols-1 gap-5 mb-5">
+        <div>
+          <label class="block text-sm font-medium mb-2 text-gray-700">Sheet ID:</label>
+          <input type="text" id="sheetId" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Nhập Sheet ID">
+          <p class="text-xs text-gray-500 mt-2 flex items-center">
+            <i class="fas fa-info-circle mr-1"></i>Lấy từ URL: https://docs.google.com/spreadsheets/d/[SHEET_ID]/edit
+          </p>
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-2 text-gray-700">Web App URL:</label>
+          <input type="text" id="webAppUrl" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Nhập URL từ Google Apps Script">
+          <p class="text-xs text-gray-500 mt-2 flex items-center">
+            <i class="fas fa-link mr-1"></i>URL từ Google Apps Script sau khi deploy
+          </p>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-3">
+        <button onclick="saveConfig()" class="px-5 py-2.5 bg-blue-500 text-white rounded-lg font-medium flex items-center hover:bg-blue-600 transition-colors">
+          <i class="fas fa-save mr-2"></i>Lưu cấu hình
+        </button>
+        <button onclick="testConnection()" class="px-5 py-2.5 bg-green-500 text-white rounded-lg font-medium flex items-center hover:bg-green-600 transition-colors">
+          <i class="fas fa-wifi mr-2"></i>Kiểm tra kết nối
+        </button>
+        <button onclick="loadFromSheets()" class="px-5 py-2.5 bg-green-600 text-white rounded-lg font-medium flex items-center hover:bg-green-700 transition-colors">
+          <i class="fas fa-download mr-2"></i>Tải dữ liệu từ Sheets
+        </button>
+        <button onclick="saveToSheets()" class="px-5 py-2.5 bg-yellow-500 text-white rounded-lg font-medium flex items-center hover:bg-yellow-600 transition-colors">
+          <i class="fas fa-upload mr-2"></i>Lưu dữ liệu lên Sheets
+        </button>
+      </div>
+    </div>
+
+    <!-- Hướng dẫn Google Apps Script -->
+    <div id="scriptGuide" class="mb-8 p-6 bg-white rounded-xl shadow-lg hidden">
+      <h3 class="font-bold text-xl mb-4 text-gray-800 flex items-center">
+        <i class="fas fa-code text-blue-500 mr-3"></i>Hướng dẫn tạo Google Apps Script
+      </h3>
+      
+      <div class="space-y-4">
+        <div class="bg-gray-50 p-4 rounded-lg">
+          <h4 class="font-semibold mb-2">Bước 1: Tạo Google Apps Script</h4>
+          <p class="text-sm">- Truy cập <a href="https://script.google.com" target="_blank" class="text-blue-500 underline">script.google.com</a></p>
+          <p class="text-sm">- Tạo project mới, đặt tên "QuanLyDongPhucBackend"</p>
+        </div>
+        
+        <div class="bg-gray-50 p-4 rounded-lg">
+          <h4 class="font-semibold mb-2">Bước 2: Dán code sau vào editor</h4>
+          <pre class="bg-black text-green-400 p-3 rounded text-xs overflow-x-auto">
+function doPost(e) {
+  try {
+    const data = JSON.parse(e.postData.contents);
+    const { action, sheetName, data: sheetData } = data;
+    
+    const spreadsheetId = 'YOUR_SHEET_ID_HERE'; // Thay bằng Sheet ID của bạn
+    const sheet = SpreadsheetApp.openById(spreadsheetId).getSheetByName(sheetName);
+    
+    if (!sheet) {
+      return ContentService.createTextOutput(JSON.stringify({error: 'Sheet not found'})).setMimeType(ContentService.MimeType.JSON);
+    }
+    
+    if (action === 'clear') {
+      sheet.clearContents();
+      return ContentService.createTextOutput(JSON.stringify({success: true})).setMimeType(ContentService.MimeType.JSON);
+    }
+    
+    if (action === 'update') {
+      sheet.clearContents();
+      if (sheetData && sheetData.length > 0) {
+        sheet.getRange(1, 1, sheetData.length, sheetData[0].length).setValues(sheetData);
+      }
+      return ContentService.createTextOutput(JSON.stringify({success: true})).setMimeType(ContentService.MimeType.JSON);
+    }
+    
+    return ContentService.createTextOutput(JSON.stringify({error: 'Invalid action'})).setMimeType(ContentService.MimeType.JSON);
+  } catch (error) {
+    return ContentService.createTextOutput(JSON.stringify({error: error.message})).setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doGet(e) {
+  try {
+    const { sheetName } = e.parameter;
+    const spreadsheetId = 'YOUR_SHEET_ID_HERE'; // Thay bằng Sheet ID của bạn
+    const sheet = SpreadsheetApp.openById(spreadsheetId).getSheetByName(sheetName);
+    
+    if (!sheet) {
+      return ContentService.createTextOutput(JSON.stringify({error: 'Sheet not found'})).setMimeType(ContentService.MimeType.JSON);
+    }
+    
+    const data = sheet.getDataRange().getValues();
+    return ContentService.createTextOutput(JSON.stringify({success: true, data: data})).setMimeType(ContentService.MimeType.JSON);
+  } catch (error) {
+    return ContentService.createTextOutput(JSON.stringify({error: error.message})).setMimeType(ContentService.MimeType.JSON);
+  }
+}</pre>
+        </div>
+        
+        <div class="bg-gray-50 p-4 rounded-lg">
+          <h4 class="font-semibold mb-2">Bước 3: Deploy Web App</h4>
+          <p class="text-sm">- Click "Deploy" → "New deployment"</p>
+          <p class="text-sm">- Chọn type: "Web app"</p>
+          <p class="text-sm">- Execute as: "Me"</p>
+          <p class="text-sm">- Who has access: "Anyone"</p>
+          <p class="text-sm">- Copy URL và dán vào ô "Web App URL" phía trên</p>
+        </div>
+      </div>
+      
+      <button onclick="hideScriptGuide()" class="mt-4 px-4 py-2 bg-gray-500 text-white rounded-lg">
+        <i class="fas fa-times mr-2"></i>Đóng hướng dẫn
+      </button>
+    </div>
+
+    <!-- Thống kê nhanh -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5 mb-8">
+      <div class="stat-card">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-blue-100 text-sm">Tổng giá trị tồn kho</p>
+            <h3 id="quickInventoryValue" class="text-2xl font-bold mt-1">0 VNĐ</h3>
+          </div>
+          <i class="fas fa-box-open text-2xl opacity-80"></i>
+        </div>
+      </div>
+      <div class="stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-pink-100 text-sm">Tổng doanh thu</p>
+            <h3 id="quickSalesValue" class="text-2xl font-bold mt-1">0 VNĐ</h3>
+          </div>
+          <i class="fas fa-chart-line text-2xl opacity-80"></i>
+        </div>
+      </div>
+      <div class="stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-cyan-100 text-sm">Sản phẩm trong giỏ</p>
+            <h3 id="quickCartCount" class="text-2xl font-bold mt-1">0 sản phẩm</h3>
+          </div>
+          <i class="fas fa-shopping-cart text-2xl opacity-80"></i>
+        </div>
+      </div>
+    </div>
+
+    <!-- Giá bán -->
+    <div id="prices" class="section">
+      <div class="flex justify-between items-center mb-6">
+        <h2 class="text-2xl font-bold text-gray-800 flex items-center">
+          <i class="fas fa-tag text-blue-500 mr-3"></i>Bảng giá sản phẩm
+        </h2>
+        <span class="text-sm text-gray-500">Tổng: <span id="productCount">0</span> sản phẩm</span>
+      </div>
+      <div class="bg-white rounded-xl shadow overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="min-w-full">
+            <thead class="bg-gradient-to-r from-blue-500 to-blue-600 text-white">
+              <tr>
+                <th class="p-4 text-left font-semibold">Sản phẩm</th>
+                <th class="p-4 text-right font-semibold">Giá bán</th>
+              </tr>
+            </thead>
+            <tbody id="priceTable" class="divide-y divide-gray-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Nhập / Bán -->
+    <div id="manage" class="section">
+      <h2 class="text-2xl font-bold text-gray-800 mb-6 flex items-center">
+        <i class="fas fa-cart-plus text-blue-500 mr-3"></i>Nhập hàng & Bán hàng
+      </h2>
+      <div class="flex flex-col lg:flex-row gap-6">
+        <!-- Grid sản phẩm -->
+        <div class="lg:w-2/3">
+          <h3 class="text-lg font-semibold text-gray-700 mb-4">Danh sách sản phẩm</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4" id="productGrid"></div>
+        </div>
+        
+        <!-- Giỏ hàng -->
+        <div class="lg:w-1/3">
+          <div class="bg-white rounded-xl shadow-lg p-5 sticky top-4">
+            <div class="flex justify-between items-center mb-4">
+              <h3 class="font-bold text-lg text-gray-800 flex items-center">
+                <i class="fas fa-shopping-cart text-green-500 mr-2"></i>Giỏ hàng
+              </h3>
+              <button onclick="clearCart()" class="bg-red-500 text-white px-3 py-1.5 rounded-lg text-sm flex items-center hover:bg-red-600 transition-colors">
+                <i class="fas fa-trash-alt mr-1"></i>Xóa tất cả
+              </button>
+            </div>
+            
+            <div class="overflow-x-auto max-h-96 overflow-y-auto">
+              <table class="min-w-full text-sm">
+                <thead>
+                  <tr class="bg-gray-100 text-gray-700">
+                    <th class="p-2 text-left">Sản phẩm</th>
+                    <th class="p-2 text-right">SL</th>
+                    <th class="p-2 text-right">Giá</th>
+                    <th class="p-2 text-right">Thành tiền</th>
+                    <th class="p-2 text-center">Xóa</th>
+                  </tr>
+                </thead>
+                <tbody id="cartTable"></tbody>
+              </table>
+            </div>
+            
+            <div class="mt-4 pt-4 border-t border-gray-200">
+              <div class="flex justify-between items-center mb-3">
+                <span class="font-medium text-gray-700">Tổng cộng:</span>
+                <span id="cartTotal" class="font-bold text-lg text-green-600">0 VNĐ</span>
+              </div>
+              <button onclick="confirmSale()" class="w-full bg-green-500 text-white py-3 rounded-lg font-medium flex items-center justify-center hover:bg-green-600 transition-colors">
+                <i class="fas fa-check-circle mr-2"></i>Xác nhận bán hàng
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tồn kho -->
+    <div id="inventory" class="section">
+      <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6">
+        <h2 class="text-2xl font-bold text-gray-800 flex items-center">
+          <i class="fas fa-boxes text-blue-500 mr-3"></i>Tồn kho
+        </h2>
+        <div class="flex items-center space-x-3 mt-3 md:mt-0">
+          <div id="totalInventoryValue" class="text-lg font-semibold text-gray-700"></div>
+          <button onclick="clearInventory()" class="bg-red-400 text-white px-4 py-2 rounded-lg flex items-center hover:bg-red-500 transition-colors">
+            <i class="fas fa-trash mr-2"></i>Xóa tất cả
+          </button>
+        </div>
+      </div>
+      <div class="bg-white rounded-xl shadow overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="min-w-full">
+            <thead class="bg-gradient-to-r from-blue-500 to-blue-600 text-white">
+              <tr>
+                <th class="p-4 text-left font-semibold">Sản phẩm</th>
+                <th class="p-4 text-right font-semibold">Đã nhập</th>
+                <th class="p-4 text-right font-semibold">Đã bán</th>
+                <th class="p-4 text-right font-semibold">Tồn kho</th>
+              </tr>
+            </thead>
+            <tbody id="inventoryTable" class="divide-y divide-gray-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Lịch sử nhập -->
+    <div id="importHistory" class="section">
+      <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6">
+        <h2 class="text-2xl font-bold text-gray-800 flex items-center">
+          <i class="fas fa-history text-blue-500 mr-3"></i>Lịch sử nhập hàng
+        </h2>
+        <button onclick="clearImportHistory()" class="bg-red-400 text-white px-4 py-2 rounded-lg flex items-center hover:bg-red-500 transition-colors mt-3 md:mt-0">
+          <i class="fas fa-trash mr-2"></i>Xóa tất cả
+        </button>
+      </div>
+      <div class="bg-white rounded-xl shadow overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="min-w-full">
+            <thead class="bg-gradient-to-r from-blue-500 to-blue-600 text-white">
+              <tr>
+                <th class="p-4 text-left font-semibold">Thời gian</th>
+                <th class="p-4 text-left font-semibold">Sản phẩm</th>
+                <th class="p-4 text-right font-semibold">Số lượng</th>
+              </tr>
+            </thead>
+            <tbody id="importHistoryTable" class="divide-y divide-gray-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Lịch sử bán -->
+    <div id="salesHistory" class="section">
+      <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6">
+        <div>
+          <h2 class="text-2xl font-bold text-gray-800 flex items-center">
+            <i class="fas fa-chart-line text-blue-500 mr-3"></i>Lịch sử bán hàng
+          </h2>
+          <div id="totalSalesValue" class="text-lg font-semibold text-gray-700 mt-2"></div>
+        </div>
+        <button onclick="clearSalesHistory()" class="bg-red-400 text-white px-4 py-2 rounded-lg flex items-center hover:bg-red-500 transition-colors mt-3 md:mt-0">
+          <i class="fas fa-trash mr-2"></i>Xóa tất cả
+        </button>
+      </div>
+      <div class="bg-white rounded-xl shadow overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="min-w-full">
+            <thead class="bg-gradient-to-r from-blue-500 to-blue-600 text-white">
+              <tr>
+                <th class="p-4 text-left font-semibold">Thời gian</th>
+                <th class="p-4 text-left font-semibold">Sản phẩm</th>
+                <th class="p-4 text-right font-semibold">SL</th>
+                <th class="p-4 text-right font-semibold">Đơn giá</th>
+                <th class="p-4 text-right font-semibold">Thành tiền</th>
+                <th class="p-4 text-left font-semibold">Ghi chú</th>
+                <th class="p-4 text-right font-semibold">Tổng đơn</th>
+              </tr>
+            </thead>
+            <tbody id="salesHistoryTable" class="divide-y divide-gray-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Popup Form -->
+  <div id="popup" class="hidden fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50 p-4">
+    <div class="bg-white p-6 rounded-xl w-full max-w-md shadow-2xl">
+      <h3 class="font-bold text-xl mb-4 text-gray-800" id="popupTitle"></h3>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium mb-2 text-gray-700">
+            <i class="fas fa-arrow-down text-green-500 mr-2"></i>Số lượng nhập:
+          </label>
+          <input id="inputImport" type="number" min="0" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="0">
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-2 text-gray-700">
+            <i class="fas fa-arrow-up text-red-500 mr-2"></i>Số lượng bán:
+          </label>
+          <input id="inputSell" type="number" min="0" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="0">
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-2 text-gray-700">
+            <i class="fas fa-sticky-note text-yellow-500 mr-2"></i>Ghi chú:
+          </label>
+          <input id="inputNote" type="text" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="Ghi chú (nếu có)">
+        </div>
+      </div>
+      <div class="flex justify-end space-x-3 mt-6">
+        <button onclick="closePopup()" class="px-4 py-2.5 bg-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-400 transition-colors">
+          <i class="fas fa-times mr-2"></i>Hủy
+        </button>
+        <button onclick="submitPopup()" class="px-4 py-2.5 bg-blue-500 text-white rounded-lg font-medium hover:bg-blue-600 transition-colors">
+          <i class="fas fa-check mr-2"></i>Xác nhận
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    // Biến toàn cục
+    let prices = {};
+    let importTotals = {};
+    let sellTotals = {};
+    let importHistory = [];
+    let salesHistory = [];
+    let cart = [];
+    let currentProduct = null;
+    let isOnline = false;
+    let syncInProgress = false;
+
+    // Giá vốn
+    const costPrices = {
+      "Đồng phục Nam": 90000,
+      "Đồng phục Nữ": 90000,
+      "Thể dục": 55000
+    };
+
+    // Cấu hình Google Sheets
+    let sheetConfig = {
+      sheetId: '',
+      webAppUrl: ''
+    };
+
+    // Khởi tạo ứng dụng
+    function initApp() {
+      loadConfig();
+      loadLocalData();
+      initPrices();
+      renderProducts();
+      renderCart();
+      renderPrices();
+      renderInventory();
+      renderImportHistory();
+      renderSalesHistory();
+      updateQuickStats();
+      showSection('prices');
+    }
+
+    // Hiển thị/ẩn hướng dẫn
+    function showScriptGuide() {
+      document.getElementById('scriptGuide').classList.remove('hidden');
+    }
+    function hideScriptGuide() {
+      document.getElementById('scriptGuide').classList.add('hidden');
+    }
+
+    // Lưu cấu hình
+    function saveConfig() {
+      sheetConfig.sheetId = document.getElementById('sheetId').value.trim();
+      sheetConfig.webAppUrl = document.getElementById('webAppUrl').value.trim();
+      
+      if (!sheetConfig.sheetId) {
+        showToast('Vui lòng nhập Sheet ID', 'error');
+        return;
+      }
+      
+      localStorage.setItem('sheetConfig', JSON.stringify(sheetConfig));
+      showToast('Đã lưu cấu hình thành công');
+    }
+
+    // Tải cấu hình
+    function loadConfig() {
+      const savedConfig = localStorage.getItem('sheetConfig');
+      if (savedConfig) {
+        sheetConfig = JSON.parse(savedConfig);
+        document.getElementById('sheetId').value = sheetConfig.sheetId || '';
+        document.getElementById('webAppUrl').value = sheetConfig.webAppUrl || '';
+      }
+    }
+
+    // PHƯƠNG PHÁP MỚI: Sử dụng JSONP để tránh CORS
+    function callGoogleAppsScript(action, sheetName, data = null) {
+      return new Promise((resolve, reject) => {
+        if (!sheetConfig.webAppUrl) {
+          reject(new Error('Chưa cấu hình Web App URL'));
+          return;
+        }
+
+        // Tạo callback function name ngẫu nhiên
+        const callbackName = 'gasCallback_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+        
+        // Tạo URL JSONP
+        let url = sheetConfig.webAppUrl + '?action=' + encodeURIComponent(action) + 
+                  '&sheetName=' + encodeURIComponent(sheetName) +
+                  '&callback=' + callbackName;
+        
+        // Thêm dữ liệu nếu có (cho POST requests)
+        if (data && action === 'update') {
+          // Với JSONP, chúng ta cần gửi data qua URL parameters
+          url += '&data=' + encodeURIComponent(JSON.stringify(data));
+        }
+        
+        // Tạo script element
+        const script = document.createElement('script');
+        script.src = url;
+        script.onerror = () => {
+          reject(new Error('JSONP request failed'));
+          document.body.removeChild(script);
+          delete window[callbackName];
+        };
+        
+        // Định nghĩa callback function
+        window[callbackName] = (response) => {
+          delete window[callbackName];
+          document.body.removeChild(script);
+          
+          if (response && response.success) {
+            resolve(response);
+          } else {
+            reject(new Error(response.error || 'Lỗi không xác định'));
+          }
+        };
+        
+        // Thêm script vào document
+        document.body.appendChild(script);
+        
+        // Timeout sau 10 giây
+        setTimeout(() => {
+          if (window[callbackName]) {
+            delete window[callbackName];
+            document.body.removeChild(script);
+            reject(new Error('Request timeout'));
+          }
+        }, 10000);
+      });
+    }
+
+    // Kiểm tra kết nối
+    async function testConnection() {
+      if (!sheetConfig.webAppUrl) {
+        updateConnectionStatus('Vui lòng nhập Web App URL', 'error');
+        return;
+      }
+      
+      updateConnectionStatus('Đang kiểm tra kết nối...', 'connecting');
+      
+      try {
+        // Test bằng GET request đơn giản trước
+        const testUrl = sheetConfig.webAppUrl + '?action=get&sheetName=prices&callback=testCallback';
+        console.log('Testing URL:', testUrl);
+        
+        // Tạo test callback
+        window.testCallback = (response) => {
+          console.log('Test response:', response);
+          if (response && response.success) {
+            isOnline = true;
+            updateConnectionStatus('Kết nối thành công!', 'success');
+            showToast('Kết nối Google Apps Script thành công');
+          } else {
+            throw new Error(response.error || 'Lỗi không xác định');
+          }
+          delete window.testCallback;
+        };
+        
+        // Tạo script để test
+        const testScript = document.createElement('script');
+        testScript.src = testUrl;
+        testScript.onerror = () => {
+          throw new Error('Không thể kết nối đến server');
+        };
+        
+        document.body.appendChild(testScript);
+        
+        // Chờ 3 giây để nhận response
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        
+      } catch (error) {
+        console.error('Lỗi kết nối:', error);
+        isOnline = false;
+        updateConnectionStatus('Lỗi: ' + error.message, 'error');
+        showToast('Lỗi kết nối: ' + error.message, 'error');
+      }
+    }
+
+    // Cập nhật trạng thái kết nối
+    function updateConnectionStatus(message, type) {
+      const statusElement = document.getElementById('connectionStatus');
+      const statusText = document.getElementById('statusText');
+      const retryButton = document.getElementById('retryButton');
+      
+      statusElement.classList.remove('hidden');
+      statusText.textContent = message;
+      
+      statusElement.classList.remove('bg-green-100', 'text-green-800', 'bg-red-100', 'text-red-800', 'bg-yellow-100', 'text-yellow-800');
+      
+      if (type === 'success') {
+        statusElement.classList.add('bg-green-100', 'text-green-800');
+        retryButton.classList.add('hidden');
+      } else if (type === 'error') {
+        statusElement.classList.add('bg-red-100', 'text-red-800');
+        retryButton.classList.remove('hidden');
+      } else if (type === 'connecting') {
+        statusElement.classList.add('bg-yellow-100', 'text-yellow-800');
+        retryButton.classList.add('hidden');
+      }
+    }
+
+    // Tải dữ liệu từ Google Sheets
+    async function loadFromSheets() {
+      if (!sheetConfig.webAppUrl) {
+        showToast('Vui lòng cấu hình Web App URL trước', 'error');
+        return;
+      }
+      
+      if (syncInProgress) {
+        showToast('Đang đồng bộ dữ liệu, vui lòng chờ', 'warning');
+        return;
+      }
+      
+      syncInProgress = true;
+      updateConnectionStatus('Đang tải dữ liệu...', 'connecting');
+      
+      try {
+        showToast('Đang tải dữ liệu từ Google Sheets...');
+        
+        // Sử dụng JSONP để tải dữ liệu
+        const [pricesData, inventoryData] = await Promise.all([
+          callGoogleAppsScript('get', 'prices'),
+          callGoogleAppsScript('get', 'inventory')
+        ]);
+        
+        // Xử lý dữ liệu prices
+        if (pricesData.data && pricesData.data.length > 0) {
+          prices = {};
+          for (let i = 0; i < pricesData.data.length; i++) {
+            const row = pricesData.data[i];
+            if (row.length >= 2 && row[0] && row[1]) {
+              prices[row[0]] = parseInt(row[1]) || 0;
+            }
+          }
+        }
+        
+        // Xử lý dữ liệu inventory
+        if (inventoryData.data && inventoryData.data.length > 0) {
+          importTotals = {};
+          sellTotals = {};
+          for (let i = 0; i < inventoryData.data.length; i++) {
+            const row = inventoryData.data[i];
+            if (row.length >= 4 && row[0]) {
+              importTotals[row[0]] = parseInt(row[1]) || 0;
+              sellTotals[row[0]] = parseInt(row[2]) || 0;
+            }
+          }
+        }
+        
+        saveLocalData();
+        renderAllData();
+        
+        showToast('Đã tải dữ liệu thành công');
+        updateConnectionStatus('Đã tải dữ liệu', 'success');
+      } catch (error) {
+        console.error('Lỗi khi tải dữ liệu:', error);
+        updateConnectionStatus('Lỗi khi tải dữ liệu', 'error');
+        showToast('Lỗi khi tải dữ liệu: ' + error.message, 'error');
+      } finally {
+        syncInProgress = false;
+      }
+    }
+
+    // Lưu dữ liệu lên Google Sheets
+    async function saveToSheets() {
+      if (!sheetConfig.webAppUrl) {
+        showToast('Vui lòng cấu hình Web App URL trước', 'error');
+        return;
+      }
+      
+      if (syncInProgress) {
+        showToast('Đang đồng bộ dữ liệu, vui lòng chờ', 'warning');
+        return;
+      }
+      
+      syncInProgress = true;
+      updateConnectionStatus('Đang lưu dữ liệu...', 'connecting');
+      
+      try {
+        showToast('Đang lưu dữ liệu lên Google Sheets...');
+        
+        // Chuẩn bị dữ liệu
+        const pricesData = [['Sản phẩm', 'Giá']];
+        Object.entries(prices).forEach(([product, price]) => {
+          pricesData.push([product, price]);
+        });
+        
+        const inventoryData = [['Sản phẩm', 'Số lượng nhập', 'Số lượng bán', 'Tồn']];
+        Object.keys(prices).forEach(product => {
+          const imported = importTotals[product] || 0;
+          const sold = sellTotals[product] || 0;
+          const remain = imported - sold;
+          inventoryData.push([product, imported, sold, remain]);
+        });
+        
+        // Gửi dữ liệu lên sheets
+        await callGoogleAppsScript('update', 'prices', pricesData);
+        await callGoogleAppsScript('update', 'inventory', inventoryData);
+        
+        showToast('Đã lưu dữ liệu thành công');
+        updateConnectionStatus('Đã lưu dữ liệu', 'success');
+      } catch (error) {
+        console.error('Lỗi khi lưu dữ liệu:', error);
+        updateConnectionStatus('Lỗi khi lưu dữ liệu', 'error');
+        showToast('Lỗi khi lưu dữ liệu: ' + error.message, 'error');
+      } finally {
+        syncInProgress = false;
+      }
+    }
+
+    // Render tất cả dữ liệu
+    function renderAllData() {
+      renderPrices();
+      renderInventory();
+      renderProducts();
+      renderCart();
+      updateQuickStats();
+    }
+
+    // Các hàm còn lại giữ nguyên...
+    function saveLocalData() {
+      localStorage.setItem("prices", JSON.stringify(prices));
+      localStorage.setItem("importTotals", JSON.stringify(importTotals));
+      localStorage.setItem("sellTotals", JSON.stringify(sellTotals));
+      localStorage.setItem("importHistory", JSON.stringify(importHistory));
+      localStorage.setItem("salesHistory", JSON.stringify(salesHistory));
+      localStorage.setItem("cart", JSON.stringify(cart));
+    }
+
+    function loadLocalData() {
+      prices = JSON.parse(localStorage.getItem("prices")) || {};
+      importTotals = JSON.parse(localStorage.getItem("importTotals")) || {};
+      sellTotals = JSON.parse(localStorage.getItem("sellTotals")) || {};
+      importHistory = JSON.parse(localStorage.getItem("importHistory")) || [];
+      salesHistory = JSON.parse(localStorage.getItem("salesHistory")) || [];
+      cart = JSON.parse(localStorage.getItem("cart")) || [];
+    }
+
+    function initPrices() {
+      if (Object.keys(prices).length > 0) return;
+      
+      const add = (type, size, price) => prices[`${type} ${size}`] = price;
+      
+      ["Đồng phục Nam", "Đồng phục Nữ"].forEach(type => {
+        [2, 3, 4, 5].forEach(s => add(type, s, 110000));
+        add(type, 6, 115000);
+        [7, 8, 10].forEach(s => add(type, s, 120000));
+      });
+      
+      [2, 3, 4, 5].forEach(s => add("Thể dục", s, 65000));
+      [6, 7].forEach(s => add("Thể dục", s, 70000));
+      [8, 10].forEach(s => add("Thể dục", s, 75000));
+      
+      saveLocalData();
+    }
+
+    // Các hàm render khác giữ nguyên...
+    function renderPrices() {
+      const tbody = document.getElementById("priceTable");
+      tbody.innerHTML = "";
+      
+      Object.entries(prices).forEach(([product, price]) => {
+        tbody.innerHTML += `<tr><td class="p-4">${product}</td><td class="p-4 text-right">${price.toLocaleString()} VNĐ</td></tr>`;
+      });
+      document.getElementById("productCount").textContent = Object.keys(prices).length;
+    }
+
+    function renderInventory() {
+      const tbody = document.getElementById("inventoryTable");
+      tbody.innerHTML = "";
+      Object.keys(prices).forEach(key => {
+        const imported = importTotals[key] || 0;
+        const sold = sellTotals[key] || 0;
+        const remain = imported - sold;
+        tbody.innerHTML += `<tr><td class="p-4">${key}</td><td class="p-4 text-right">${imported}</td><td class="p-4 text-right">${sold}</td><td class="p-4 text-right">${remain}</td></tr>`;
+      });
+      document.getElementById("totalInventoryValue").textContent = `Tổng giá trị tồn kho: ${calculateTotalInventoryValue().toLocaleString()} VNĐ`;
+      updateQuickStats();
+    }
+
+    function calculateTotalInventoryValue() {
+      let totalValue = 0;
+      Object.keys(prices).forEach(key => {
+        const imported = importTotals[key] || 0;
+        const sold = sellTotals[key] || 0;
+        const remain = imported - sold;
+        let costPrice = costPrices["Đồng phục Nam"];
+        if (key.includes("Thể dục")) costPrice = costPrices["Thể dục"];
+        totalValue += remain * costPrice;
+      });
+      return totalValue;
+    }
+
+    function updateQuickStats() {
+      document.getElementById("quickInventoryValue").textContent = calculateTotalInventoryValue().toLocaleString() + " VNĐ";
+      document.getElementById("quickCartCount").textContent = cart.reduce((sum, item) => sum + item.qty, 0) + " sản phẩm";
+    }
+
+    function renderProducts() {
+      const grid = document.getElementById("productGrid");
+      grid.innerHTML = "";
+      ["Đồng phục Nam", "Đồng phục Nữ", "Thể dục"].forEach(type => {
+        [2, 3, 4, 5, 6, 7, 8, 10].forEach(size => {
+          const productName = `${type} ${size}`;
+          const imported = importTotals[productName] || 0;
+          const sold = sellTotals[productName] || 0;
+          const remain = imported - sold;
+          grid.innerHTML += `<div class="product-card bg-white rounded-lg p-4 shadow-md"><div class="font-semibold">${type} Size ${size}</div><div class="text-sm">Tồn: ${remain}</div><div class="text-sm">${prices[productName]?.toLocaleString() || '0'} VNĐ</div><button onclick="openPopup('${type}', ${size})" class="mt-2 bg-blue-500 text-white py-1 rounded text-sm">Nhập/Bán</button></div>`;
+        });
+      });
+    }
+
+    function renderCart() {
+      const tbody = document.getElementById("cartTable");
+      tbody.innerHTML = "";
+      let cartTotal = 0;
+      cart.forEach((item, i) => {
+        const price = prices[item.product];
+        const money = price * item.qty;
+        cartTotal += money;
+        tbody.innerHTML += `<tr><td class="p-2">${item.product}</td><td class="p-2 text-right">${item.qty}</td><td class="p-2 text-right">${price.toLocaleString()}</td><td class="p-2 text-right">${money.toLocaleString()}</td><td class="p-2 text-center"><button onclick="removeFromCart(${i})" class="text-red-500">❌</button></td></tr>`;
+      });
+      document.getElementById("cartTotal").textContent = cartTotal.toLocaleString() + " VNĐ";
+      updateQuickStats();
+    }
+
+    // Các hàm khác giữ nguyên...
+    function openPopup(type, size) {
+      currentProduct = { type, size };
+      const productName = `${type} ${size}`;
+      const imported = importTotals[productName] || 0;
+      const sold = sellTotals[productName] || 0;
+      const remain = imported - sold;
+      document.getElementById("popupTitle").textContent = `${type} Size ${size} (Tồn: ${remain})`;
+      document.getElementById("inputImport").value = "";
+      document.getElementById("inputSell").value = "";
+      document.getElementById("inputNote").value = "";
+      document.getElementById("popup").classList.remove("hidden");
+    }
+
+    function closePopup() { document.getElementById("popup").classList.add("hidden"); }
+
+    function submitPopup() {
+      const importQty = parseInt(document.getElementById("inputImport").value) || 0;
+      const sellQty = parseInt(document.getElementById("inputSell").value) || 0;
+      const note = document.getElementById("inputNote").value || "";
+      const key = `${currentProduct.type} ${currentProduct.size}`;
+
+      if (importQty > 0) {
+        importTotals[key] = (importTotals[key] || 0) + importQty;
+        importHistory.push({ time: new Date().toLocaleString('vi-VN'), product: key, qty: importQty });
+        showToast(`Đã nhập ${importQty} ${key} thành công`);
+        saveLocalData();
+        if (isOnline) saveToSheets();
+        renderInventory();
+        showSection('inventory');
+      }
+
+      if (sellQty > 0) {
+        const remain = (importTotals[key] || 0) - (sellTotals[key] || 0);
+        if (sellQty > remain) {
+          alert(`Không đủ tồn kho! Chỉ còn ${remain} sản phẩm.`);
+          return;
+        }
+        cart.push({ product: key, qty: sellQty, note });
+        renderCart();
+        saveLocalData();
+        if (isOnline) saveToSheets();
+        showSection('manage');
+      }
+
+      if (importQty === 0 && sellQty === 0) {
+        showToast('Vui lòng nhập số lượng nhập hoặc bán', 'warning');
+        return;
+      }
+      closePopup();
+    }
+
+    function removeFromCart(i) { cart.splice(i, 1); renderCart(); showToast("Đã xóa sản phẩm"); }
+    function clearCart() { if (confirm("Xóa giỏ hàng?")) { cart = []; renderCart(); showToast("Đã xóa giỏ hàng"); } }
+    function confirmSale() {
+      if (cart.length === 0) { alert("Giỏ hàng trống!"); return; }
+      const txId = Date.now();
+      let total = 0;
+      cart.forEach(item => {
+        const price = prices[item.product];
+        const money = price * item.qty;
+        sellTotals[item.product] = (sellTotals[item.product] || 0) + item.qty;
+        salesHistory.push({ time: new Date().toLocaleString('vi-VN'), product: item.product, qty: item.qty, price, money, note: item.note, txId, total: 0 });
+        total += money;
+      });
+      salesHistory.forEach(item => { if (item.txId === txId) item.total = total; });
+      cart = [];
+      renderCart();
+      renderInventory();
+      showToast(`Đã bán hàng thành công: ${total.toLocaleString()} VNĐ`);
+      saveLocalData();
+      if (isOnline) saveToSheets();
+    }
+
+    function showToast(msg, type = 'success') {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.className = 'toast ' + type;
+      toast.classList.add("show");
+      setTimeout(() => toast.classList.remove("show"), 3000);
+    }
+
+    function showSection(id) {
+      document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+      document.querySelectorAll('.menu-btn').forEach(btn => btn.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+      event.target.classList.add('active');
+    }
+
+    document.getElementById('retryButton').addEventListener('click', testConnection);
+    document.addEventListener('DOMContentLoaded', initApp);
+</script>
+</body>
+</html>
